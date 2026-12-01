@@ -74,3 +74,52 @@ def test_subprocess_shell_false_has_no_finding():
     )
 
     assert not any(item["rule_id"] == "PY007" for item in findings)
+
+
+def test_eval_finding_redacts_string_literals():
+    analyzer = PythonAnalyzer()
+
+    findings = analyzer.analyze(
+        'result = eval("SENSITIVE_VALUE_123")',
+        "example.py",
+    )
+
+    finding = next(item for item in findings if item["rule_id"] == "PY002")
+
+    assert "SENSITIVE_VALUE_123" not in finding["code_snippet"]
+    assert "<redacted>" in finding["code_snippet"]
+
+
+def test_secret_inside_multiline_string_is_not_exposed():
+    analyzer = PythonAnalyzer()
+
+    source_code = '''message = """
+password = "SUPER_SECRET_VALUE_123"
+"""
+'''
+
+    findings = analyzer.analyze(source_code, "example.py")
+
+    secret_findings = [item for item in findings if item["rule_id"] == "PY006"]
+
+    assert secret_findings
+    assert all(
+        "SUPER_SECRET_VALUE_123" not in item["code_snippet"] for item in secret_findings
+    )
+
+
+def test_sanitization_failure_does_not_return_original_code():
+    from unittest.mock import patch
+
+    analyzer = PythonAnalyzer()
+
+    original = "password = 'SUPER_SECRET_VALUE_123'"
+
+    with patch(
+        "app.analyzers.python_analyzer.tokenize.generate_tokens",
+        side_effect=RuntimeError("Simulated tokenization failure"),
+    ):
+        result = analyzer._safe_snippet(original, 1)
+
+    assert "SUPER_SECRET_VALUE_123" not in result
+    assert result == "[snippet omitted for safety]"

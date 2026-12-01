@@ -30,7 +30,9 @@ class PythonAnalyzer:
                     "file": filename,
                     "line": error.lineno or 1,
                     "evidence": error.msg,
-                    "recommendation": "Fix the syntax error before analyzing this file.",
+                    "recommendation": (
+                        "Fix the syntax error before analyzing this file."
+                    ),
                 }
             ]
 
@@ -50,9 +52,15 @@ class PythonAnalyzer:
                         "confidence": 0.75,
                         "file": filename,
                         "line": line_number,
-                        "evidence": "A variable resembling a credential contains a string literal.",
+                        "evidence": (
+                            "A variable resembling a credential contains "
+                            "a string literal."
+                        ),
                         "code_snippet": self._safe_snippet(source_code, line_number),
-                        "recommendation": "Move secrets to environment variables or a secure secret manager.",
+                        "recommendation": (
+                            "Move secrets to environment variables or "
+                            "a secure secret manager."
+                        ),
                     }
                 )
 
@@ -69,35 +77,49 @@ class PythonAnalyzer:
                 "rule_id": "PY002",
                 "title": "Dynamic code execution with eval()",
                 "severity": "high",
-                "recommendation": "Avoid eval(). Use safe parsing or explicit validation.",
+                "recommendation": (
+                    "Avoid eval(). Use safe parsing or explicit validation."
+                ),
             },
             "exec": {
                 "rule_id": "PY003",
                 "title": "Dynamic code execution with exec()",
                 "severity": "high",
-                "recommendation": "Avoid exec() with untrusted or externally controlled input.",
+                "recommendation": (
+                    "Avoid exec() with untrusted or externally controlled input."
+                ),
             },
             "os.system": {
                 "rule_id": "PY004",
                 "title": "Operating system command execution",
                 "severity": "medium",
-                "recommendation": "Prefer subprocess with argument lists and validated inputs.",
+                "recommendation": (
+                    "Prefer subprocess with argument lists and validated inputs."
+                ),
             },
             "pickle.loads": {
                 "rule_id": "PY005",
                 "title": "Potentially unsafe deserialization",
                 "severity": "high",
-                "recommendation": "Never deserialize pickle data from untrusted sources.",
+                "recommendation": (
+                    "Never deserialize pickle data from untrusted sources."
+                ),
             },
             "pickle.load": {
                 "rule_id": "PY005",
                 "title": "Potentially unsafe deserialization",
                 "severity": "high",
-                "recommendation": "Never deserialize pickle data from untrusted sources.",
+                "recommendation": (
+                    "Never deserialize pickle data from untrusted sources."
+                ),
             },
         }
 
-        if function_name in {"subprocess.run", "subprocess.call", "subprocess.Popen"}:
+        if function_name in {
+            "subprocess.run",
+            "subprocess.call",
+            "subprocess.Popen",
+        }:
             shell_enabled = any(
                 keyword.arg == "shell"
                 and isinstance(keyword.value, ast.Constant)
@@ -111,7 +133,10 @@ class PythonAnalyzer:
                         "rule_id": "PY007",
                         "title": "Subprocess executed with shell=True",
                         "severity": "high",
-                        "recommendation": "Avoid shell=True when possible. Pass commands as argument lists and validate inputs.",
+                        "recommendation": (
+                            "Avoid shell=True when possible. Pass commands "
+                            "as argument lists and validate inputs."
+                        ),
                     },
                     filename,
                     node.lineno,
@@ -145,17 +170,15 @@ class PythonAnalyzer:
 
     @staticmethod
     def _safe_snippet(source_code: str, line_number: int) -> str:
-        """Return a code line with strings and comments redacted."""
+        """Return a code snippet with strings and comments redacted."""
 
         lines = source_code.splitlines()
 
         if line_number < 1 or line_number > len(lines):
             return "[snippet unavailable]"
 
-        line = lines[line_number - 1]
-
         try:
-            tokens = tokenize.generate_tokens(io.StringIO(line).readline)
+            tokens = tokenize.generate_tokens(io.StringIO(source_code).readline)
             safe_tokens = []
 
             for token in tokens:
@@ -166,14 +189,30 @@ class PythonAnalyzer:
 
                 safe_tokens.append(token)
 
-            return tokenize.untokenize(safe_tokens).strip()[:240]
+            sanitized_source = tokenize.untokenize(safe_tokens)
+            sanitized_lines = sanitized_source.splitlines()
 
-        except (tokenize.TokenError, IndentationError):
+            if line_number > len(sanitized_lines):
+                return "[snippet unavailable]"
+
+            return sanitized_lines[line_number - 1].strip()[:240]
+
+        except (
+            tokenize.TokenError,
+            IndentationError,
+            RuntimeError,
+            ValueError,
+            TypeError,
+        ):
             return "[snippet omitted for safety]"
 
     @staticmethod
     def _build_finding(
-        rule: dict[str, str], filename: str, line: int, evidence: str, source_code: str
+        rule: dict[str, str],
+        filename: str,
+        line: int,
+        evidence: str,
+        source_code: str,
     ) -> dict[str, Any]:
 
         return {
