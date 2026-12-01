@@ -27,7 +27,7 @@ def test_analyze_endpoint_detects_risky_patterns():
     assert "PY004" in rule_ids
     assert "PY002" in rule_ids
     assert data["risk"]["score"] == 35
-    assert data["risk"]["level"] == "medium"
+    assert data["risk"]["level"] == "high"
 
 
 def test_analyze_endpoint_rejects_empty_source_code():

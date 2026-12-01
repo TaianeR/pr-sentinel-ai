@@ -19,7 +19,7 @@ def test_high_severity_finding():
     result = engine.calculate(findings)
 
     assert result["score"] == 25
-    assert result["level"] == "medium"
+    assert result["level"] == "high"
 
 
 def test_multiple_findings_increase_risk():
@@ -76,6 +76,7 @@ def test_duplicate_findings_are_counted_once():
 
     assert result["total_findings"] == 1
     assert result["score"] == 24
+    assert result["level"] == "high"
 
 
 def test_different_rules_on_same_line_are_counted():
@@ -117,6 +118,7 @@ def test_confidence_reduces_risk_score():
     )
 
     assert result["score"] == 12
+    assert result["level"] == "high"
 
 
 def test_invalid_confidence_uses_default_value():
@@ -146,3 +148,12 @@ def test_incomplete_identity_does_not_remove_findings():
 
     assert result["total_findings"] == 2
     assert result["score"] == 37
+
+
+def test_critical_finding_sets_critical_level():
+    engine = RiskEngine()
+
+    result = engine.calculate([{"severity": "critical", "confidence": 0.5}])
+
+    assert result["score"] == 20
+    assert result["level"] == "critical"

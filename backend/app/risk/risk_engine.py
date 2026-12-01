@@ -6,6 +6,7 @@ class RiskEngine:
     Calculates a transparent heuristic risk score.
 
     Findings are deduplicated and weighted by confidence.
+    The final risk level also considers the highest finding severity.
     The score is not a confirmed vulnerability rating.
     """
 
@@ -17,6 +18,13 @@ class RiskEngine:
         "info": 0,
     }
 
+    LEVEL_RANK: ClassVar[dict[str, int]] = {
+        "low": 0,
+        "medium": 1,
+        "high": 2,
+        "critical": 3,
+    }
+
     MAX_SCORE = 100
     DEFAULT_CONFIDENCE = 1.0
 
@@ -26,6 +34,7 @@ class RiskEngine:
         breakdown = {severity: 0 for severity in self.SEVERITY_WEIGHTS}
 
         total_weight = 0.0
+        highest_severity = "info"
 
         for finding in unique_findings:
             severity = self._normalize_severity(finding.get("severity", "info"))
@@ -38,16 +47,26 @@ class RiskEngine:
 
             total_weight += self.SEVERITY_WEIGHTS[severity] * confidence
 
+            if self._severity_rank(severity) > self._severity_rank(highest_severity):
+                highest_severity = severity
+
         score = min(round(total_weight), self.MAX_SCORE)
 
         if score >= 75:
-            level = "critical"
+            score_level = "critical"
         elif score >= 50:
-            level = "high"
+            score_level = "high"
         elif score >= 25:
-            level = "medium"
+            score_level = "medium"
         else:
-            level = "low"
+            score_level = "low"
+
+        severity_level = highest_severity if highest_severity != "info" else "low"
+
+        level = max(
+            (score_level, severity_level),
+            key=lambda item: self.LEVEL_RANK[item],
+        )
 
         return {
             "score": score,
@@ -55,6 +74,13 @@ class RiskEngine:
             "total_findings": len(unique_findings),
             "breakdown": breakdown,
         }
+
+    @classmethod
+    def _severity_rank(cls, severity: str) -> int:
+        if severity == "info":
+            return -1
+
+        return cls.LEVEL_RANK.get(severity, -1)
 
     @staticmethod
     def _normalize_severity(severity: Any) -> str:
