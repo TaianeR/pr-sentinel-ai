@@ -1,5 +1,6 @@
 from typing import Any
 
+from app.ai.input_guard import AIInputGuard
 from app.ai.mock_provider import MockProvider
 from app.ai.provider import AIProvider
 from app.analyzers.python_analyzer import PythonAnalyzer
@@ -22,9 +23,12 @@ class AnalysisService:
 
         risk = self.risk_engine.calculate(findings)
 
+        safe_findings = AIInputGuard.prepare_findings(findings)
+        safe_risk = AIInputGuard.prepare_risk(risk)
+
         ai_review = self.ai_provider.review(
-            findings=findings,
-            risk=risk,
+            findings=safe_findings,
+            risk=safe_risk,
         )
 
         return {
