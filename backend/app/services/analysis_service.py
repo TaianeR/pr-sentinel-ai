@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from app.ai.input_guard import AIInputGuard
@@ -6,6 +7,8 @@ from app.ai.provider import AIProvider
 from app.ai.review_validator import validate_ai_review
 from app.analyzers.python_analyzer import PythonAnalyzer
 from app.risk.risk_engine import RiskEngine
+
+logger = logging.getLogger(__name__)
 
 
 class AnalysisService:
@@ -24,23 +27,46 @@ class AnalysisService:
 
         risk = self.risk_engine.calculate(findings)
 
-        safe_findings = AIInputGuard.prepare_findings(findings)
-        safe_risk = AIInputGuard.prepare_risk(risk)
+        ai_review: dict[str, Any] = {
+            "status": "unavailable",
+            "provider": self.ai_provider.name,
+            "summary": "AI review is temporarily unavailable.",
+            "explanations": [],
+            "recommendations": [],
+        }
 
-        raw_review = self.ai_provider.review(
-            findings=safe_findings,
-            risk=safe_risk,
-        )
+        try:
+            safe_findings = AIInputGuard.prepare_findings(findings)
+            safe_risk = AIInputGuard.prepare_risk(risk)
 
-        validated_review = validate_ai_review(
-            review=raw_review,
-            findings=safe_findings,
-            provider=self.ai_provider.name,
-        )
+            raw_review = self.ai_provider.review(
+                findings=safe_findings,
+                risk=safe_risk,
+            )
+
+            validated_review = validate_ai_review(
+                review=raw_review,
+                findings=safe_findings,
+                provider=self.ai_provider.name,
+            )
+
+            ai_review = {
+                **validated_review.model_dump(),
+                "status": "success",
+            }
+
+        # AI is optional; unexpected failures must not block deterministic analysis.
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "AI review failed. "
+                "Deterministic analysis remains available. "
+                "error_type=%s",
+                type(exc).__name__,
+            )
 
         return {
             "filename": filename,
             "findings": findings,
             "risk": risk,
-            "ai_review": validated_review.model_dump(),
+            "ai_review": ai_review,
         }
