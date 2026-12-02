@@ -12,9 +12,9 @@ def test_mock_provider_without_findings():
         },
     )
 
-    assert result["provider"] == "mock"
-    assert result["explanations"] == []
-    assert len(result["recommendations"]) > 0
+    assert provider.name == "mock"
+    assert result.explanations == []
+    assert len(result.recommendations) > 0
 
 
 def test_mock_provider_with_findings():
@@ -26,6 +26,7 @@ def test_mock_provider_with_findings():
             "title": "Dynamic code execution with eval()",
             "severity": "high",
             "recommendation": "Avoid eval().",
+            "line": 10,
         }
     ]
 
@@ -36,9 +37,10 @@ def test_mock_provider_with_findings():
 
     result = provider.review(findings, risk)
 
-    assert result["provider"] == "mock"
-    assert len(result["explanations"]) == 1
-    assert result["explanations"][0]["rule_id"] == "PY002"
-    assert result["explanations"][0]["severity"] == "high"
-    assert "24" not in result["summary"]
-    assert "low" in result["summary"]
+    assert provider.name == "mock"
+    assert len(result.explanations) == 1
+    assert result.explanations[0].rule_id == "PY002"
+    assert result.explanations[0].severity == "high"
+    assert result.explanations[0].line == 10
+    assert "24" not in result.summary
+    assert "low" in result.summary
