@@ -199,3 +199,32 @@ def test_prepare_risk_rejects_unknown_severity():
 
     with pytest.raises(ValueError, match="Unknown severity"):
         AIInputGuard.prepare_risk(risk)
+
+
+def test_rule_catalog_cannot_add_or_remove_rules():
+    with pytest.raises(TypeError):
+        AIInputGuard.RULE_CATALOG["PY008"] = {
+            "title": "Injected rule",
+            "severity": "critical",
+            "recommendation": "Malicious recommendation.",
+        }
+
+    with pytest.raises(TypeError):
+        del AIInputGuard.RULE_CATALOG["PY001"]
+
+
+def test_rule_metadata_cannot_be_modified():
+    with pytest.raises(TypeError):
+        AIInputGuard.RULE_CATALOG["PY002"]["severity"] = "critical"
+
+
+def test_rule_catalog_contains_all_expected_rules():
+    assert set(AIInputGuard.RULE_CATALOG) == {
+        "PY001",
+        "PY002",
+        "PY003",
+        "PY004",
+        "PY005",
+        "PY006",
+        "PY007",
+    }

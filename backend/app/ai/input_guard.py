@@ -1,3 +1,4 @@
+from types import MappingProxyType
 from typing import Any, ClassVar
 
 
@@ -6,57 +7,78 @@ class AIInputGuard:
     Validates and minimizes data before it reaches an AI provider.
 
     Untrusted finding fields are never forwarded directly.
-    Trusted metadata is reconstructed from an internal rule catalog.
+    Trusted metadata is reconstructed from an immutable rule catalog.
     """
 
-    RULE_CATALOG: ClassVar[dict[str, dict[str, str]]] = {
-        "PY001": {
-            "title": "Invalid Python syntax",
-            "severity": "info",
-            "recommendation": "Fix the syntax error before analyzing this file.",
-        },
-        "PY002": {
-            "title": "Dynamic code execution with eval()",
-            "severity": "high",
-            "recommendation": (
-                "Avoid eval(). Use safe parsing or explicit validation."
+    RULE_CATALOG: ClassVar[MappingProxyType] = MappingProxyType(
+        {
+            "PY001": MappingProxyType(
+                {
+                    "title": "Invalid Python syntax",
+                    "severity": "info",
+                    "recommendation": (
+                        "Fix the syntax error before analyzing this file."
+                    ),
+                }
             ),
-        },
-        "PY003": {
-            "title": "Dynamic code execution with exec()",
-            "severity": "high",
-            "recommendation": (
-                "Avoid exec() with untrusted or externally controlled input."
+            "PY002": MappingProxyType(
+                {
+                    "title": "Dynamic code execution with eval()",
+                    "severity": "high",
+                    "recommendation": (
+                        "Avoid eval(). Use safe parsing or explicit validation."
+                    ),
+                }
             ),
-        },
-        "PY004": {
-            "title": "Operating system command execution",
-            "severity": "medium",
-            "recommendation": (
-                "Prefer subprocess with argument lists and validated inputs."
+            "PY003": MappingProxyType(
+                {
+                    "title": "Dynamic code execution with exec()",
+                    "severity": "high",
+                    "recommendation": (
+                        "Avoid exec() with untrusted or externally controlled input."
+                    ),
+                }
             ),
-        },
-        "PY005": {
-            "title": "Potentially unsafe deserialization",
-            "severity": "high",
-            "recommendation": ("Never deserialize pickle data from untrusted sources."),
-        },
-        "PY006": {
-            "title": "Possible hardcoded secret",
-            "severity": "high",
-            "recommendation": (
-                "Move secrets to environment variables or a secure secret manager."
+            "PY004": MappingProxyType(
+                {
+                    "title": "Operating system command execution",
+                    "severity": "medium",
+                    "recommendation": (
+                        "Prefer subprocess with argument lists and validated inputs."
+                    ),
+                }
             ),
-        },
-        "PY007": {
-            "title": "Subprocess executed with shell=True",
-            "severity": "high",
-            "recommendation": (
-                "Avoid shell=True when possible. Pass commands "
-                "as argument lists and validate inputs."
+            "PY005": MappingProxyType(
+                {
+                    "title": "Potentially unsafe deserialization",
+                    "severity": "high",
+                    "recommendation": (
+                        "Never deserialize pickle data from untrusted sources."
+                    ),
+                }
             ),
-        },
-    }
+            "PY006": MappingProxyType(
+                {
+                    "title": "Possible hardcoded secret",
+                    "severity": "high",
+                    "recommendation": (
+                        "Move secrets to environment variables or "
+                        "a secure secret manager."
+                    ),
+                }
+            ),
+            "PY007": MappingProxyType(
+                {
+                    "title": "Subprocess executed with shell=True",
+                    "severity": "high",
+                    "recommendation": (
+                        "Avoid shell=True when possible. Pass commands "
+                        "as argument lists and validate inputs."
+                    ),
+                }
+            ),
+        }
+    )
 
     VALID_LEVELS: ClassVar[frozenset[str]] = frozenset(
         {"low", "medium", "high", "critical"}
