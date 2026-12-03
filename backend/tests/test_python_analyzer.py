@@ -184,3 +184,228 @@ def test_safe_snippet_preserves_line_after_multiline_string():
     assert finding["line"] == 5
     assert finding["code_snippet"] != "[snippet unavailable]"
     assert "eval" in finding["code_snippet"]
+
+
+def test_does_not_detect_os_system_when_alias_is_shadowed_by_parameter():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as sistema
+
+def executar(sistema):
+    sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_function_import_does_not_override_module_alias():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as lib
+
+def helper():
+    import pickle as lib
+    lib.loads(data)
+
+lib.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_detects_os_system_imported_inside_function():
+    analyzer = PythonAnalyzer()
+
+    source = """
+def executar():
+    import os as sistema
+    sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_does_not_detect_os_system_when_alias_is_shadowed_by_assignment():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as sistema
+
+def executar():
+    sistema = obter_objeto()
+    sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_does_not_detect_os_system_after_global_alias_reassignment():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as sistema
+
+def executar():
+    global sistema
+    sistema = obter_objeto()
+    sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_does_not_detect_os_system_after_nonlocal_alias_reassignment():
+    analyzer = PythonAnalyzer()
+
+    source = """
+def externa():
+    import os as sistema
+
+    def interna():
+        nonlocal sistema
+        sistema = obter_objeto()
+        sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_comprehension_target_does_not_shadow_outer_import():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as sistema
+
+def executar(objetos):
+    [sistema for sistema in objetos]
+    sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_conditional_imports_do_not_depend_on_branch_order():
+    analyzer = PythonAnalyzer()
+
+    source = """
+if condition:
+    import pickle as lib
+else:
+    import os as lib
+
+lib.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_does_not_detect_os_system_when_lambda_parameter_shadows_alias():
+    analyzer = PythonAnalyzer()
+    source = """
+import os as sistema
+executar = lambda sistema: sistema.system("comando")
+"""
+    findings = analyzer.analyze(source)
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_detects_os_system_inside_lambda_without_shadowing_alias():
+    analyzer = PythonAnalyzer()
+    source = """
+import os as sistema
+executar = lambda: sistema.system("comando")
+"""
+    findings = analyzer.analyze(source)
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_does_not_detect_os_system_when_comprehension_target_shadows_alias():
+    analyzer = PythonAnalyzer()
+    source = """
+import os as sistema
+resultado = [sistema.system("comando") for sistema in objetos]
+"""
+    findings = analyzer.analyze(source)
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_detects_os_system_inside_comprehension_without_shadowing_alias():
+    analyzer = PythonAnalyzer()
+    source = """
+import os as sistema
+resultado = [sistema.system("comando") for item in objetos]
+"""
+    findings = analyzer.analyze(source)
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_nested_class_does_not_inherit_outer_class_import_alias():
+    analyzer = PythonAnalyzer()
+
+    source = """
+class Externa:
+    import os as sistema
+
+    class Interna:
+        sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_nested_class_method_does_not_inherit_outer_class_import_alias():
+    analyzer = PythonAnalyzer()
+
+    source = """
+class Externa:
+    import os as sistema
+
+    class Interna:
+        def executar(self):
+            sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert not any(item["rule_id"] == "PY004" for item in findings)
+
+
+def test_module_import_alias_remains_visible_inside_nested_class_method():
+    analyzer = PythonAnalyzer()
+
+    source = """
+import os as sistema
+
+class Externa:
+    class Interna:
+        def executar(self):
+            sistema.system("comando")
+"""
+
+    findings = analyzer.analyze(source, "example.py")
+
+    assert any(item["rule_id"] == "PY004" for item in findings)
