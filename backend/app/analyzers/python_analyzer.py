@@ -8,15 +8,15 @@ from typing import Any
 class PythonAnalyzer:
     """Detects potentially risky patterns in Python source code."""
 
-    SECRET_PATTERN = re.compile(
-        r"""(?i)\b(api[_-]?key|secret|password|token)\b\s*[:=]\s*['"][^'"]{8,}['"]"""
+    SECRET_NAME_PATTERN = re.compile(
+        r"api[_-]?key|secret|password|token",
+        re.IGNORECASE,
     )
 
     def analyze(
         self, source_code: str, filename: str = "unknown.py"
     ) -> list[dict[str, Any]]:
-
-        findings = []
+        findings: list[dict[str, Any]] = []
 
         try:
             tree = ast.parse(source_code)
@@ -36,41 +36,72 @@ class PythonAnalyzer:
                 }
             ]
 
+        import_aliases = self._collect_import_aliases(tree)
+
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
-                finding = self._check_call(node, filename, source_code)
+                finding = self._check_call(
+                    node,
+                    filename,
+                    source_code,
+                    import_aliases,
+                )
                 if finding:
                     findings.append(finding)
 
-        for line_number, line in enumerate(source_code.splitlines(), start=1):
-            if self.SECRET_PATTERN.search(line):
-                findings.append(
-                    {
-                        "rule_id": "PY006",
-                        "title": "Possible hardcoded secret",
-                        "severity": "high",
-                        "confidence": 0.75,
-                        "file": filename,
-                        "line": line_number,
-                        "evidence": (
-                            "A variable resembling a credential contains "
-                            "a string literal."
-                        ),
-                        "code_snippet": self._safe_snippet(source_code, line_number),
-                        "recommendation": (
-                            "Move secrets to environment variables or "
-                            "a secure secret manager."
-                        ),
-                    }
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+                findings.extend(
+                    self._check_secret_assignment(
+                        node,
+                        filename,
+                        source_code,
+                    )
                 )
 
         return findings
 
-    def _check_call(
-        self, node: ast.Call, filename: str, source_code: str
-    ) -> dict[str, Any] | None:
+    @staticmethod
+    def _collect_import_aliases(tree: ast.AST) -> dict[str, str]:
+        """Map imported local names to their fully qualified names."""
 
+        aliases: dict[str, str] = {}
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    local_name = alias.asname or alias.name.split(".")[0]
+                    imported_name = alias.name if alias.asname else local_name
+                    aliases[local_name] = imported_name
+
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+
+                    local_name = alias.asname or alias.name
+                    aliases[local_name] = (
+                        f"{module}.{alias.name}" if module else alias.name
+                    )
+
+        return aliases
+
+    def _check_call(
+        self,
+        node: ast.Call,
+        filename: str,
+        source_code: str,
+        import_aliases: dict[str, str],
+    ) -> dict[str, Any] | None:
         function_name = self._get_function_name(node.func)
+
+        root_name, separator, remaining_name = function_name.partition(".")
+
+        if root_name in import_aliases:
+            function_name = import_aliases[root_name]
+            if separator:
+                function_name = f"{function_name}.{remaining_name}"
 
         rules = {
             "eval": {
@@ -81,7 +112,23 @@ class PythonAnalyzer:
                     "Avoid eval(). Use safe parsing or explicit validation."
                 ),
             },
+            "builtins.eval": {
+                "rule_id": "PY002",
+                "title": "Dynamic code execution with eval()",
+                "severity": "high",
+                "recommendation": (
+                    "Avoid eval(). Use safe parsing or explicit validation."
+                ),
+            },
             "exec": {
+                "rule_id": "PY003",
+                "title": "Dynamic code execution with exec()",
+                "severity": "high",
+                "recommendation": (
+                    "Avoid exec() with untrusted or externally controlled input."
+                ),
+            },
+            "builtins.exec": {
                 "rule_id": "PY003",
                 "title": "Dynamic code execution with exec()",
                 "severity": "high",
@@ -157,6 +204,69 @@ class PythonAnalyzer:
             source_code,
         )
 
+    def _check_secret_assignment(
+        self,
+        node: ast.Assign | ast.AnnAssign | ast.NamedExpr,
+        filename: str,
+        source_code: str,
+    ) -> list[dict[str, Any]]:
+        """Detect credential-like variable names assigned string literals."""
+
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+            value = node.value
+        else:
+            targets = [node.target]
+            value = node.value
+
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            return []
+
+        if len(value.value) < 8:
+            return []
+
+        names: list[str] = []
+
+        for target in targets:
+            names.extend(self._get_target_names(target))
+
+        if not any(self.SECRET_NAME_PATTERN.search(name) for name in names):
+            return []
+
+        return [
+            {
+                "rule_id": "PY006",
+                "title": "Possible hardcoded secret",
+                "severity": "high",
+                "confidence": 0.75,
+                "file": filename,
+                "line": node.lineno,
+                "evidence": (
+                    "A variable resembling a credential contains a string literal."
+                ),
+                "code_snippet": self._safe_snippet(source_code, node.lineno),
+                "recommendation": (
+                    "Move secrets to environment variables or a secure secret manager."
+                ),
+            }
+        ]
+
+    @staticmethod
+    def _get_target_names(target: ast.AST) -> list[str]:
+        if isinstance(target, ast.Name):
+            return [target.id]
+
+        if isinstance(target, (ast.Tuple, ast.List)):
+            names: list[str] = []
+            for element in target.elts:
+                names.extend(PythonAnalyzer._get_target_names(element))
+            return names
+
+        if isinstance(target, ast.Attribute):
+            return [target.attr]
+
+        return []
+
     @staticmethod
     def _get_function_name(node: ast.AST) -> str:
         if isinstance(node, ast.Name):
@@ -170,32 +280,58 @@ class PythonAnalyzer:
 
     @staticmethod
     def _safe_snippet(source_code: str, line_number: int) -> str:
-        """Return a code snippet with strings and comments redacted."""
+        """Redact strings and comments while preserving original line numbers."""
 
-        lines = source_code.splitlines()
+        source_lines = source_code.splitlines()
 
-        if line_number < 1 or line_number > len(lines):
+        if line_number < 1 or line_number > len(source_lines):
             return "[snippet unavailable]"
 
         try:
+            target_line = source_lines[line_number - 1]
+            replacements: list[tuple[int, int, str]] = []
+
             tokens = tokenize.generate_tokens(io.StringIO(source_code).readline)
-            safe_tokens = []
 
             for token in tokens:
-                if token.type == tokenize.STRING:
-                    token = token._replace(string='"<redacted>"')
-                elif token.type == tokenize.COMMENT:
-                    token = token._replace(string="# comment redacted")
+                if token.type not in {tokenize.STRING, tokenize.COMMENT}:
+                    continue
 
-                safe_tokens.append(token)
+                start_row, start_col = token.start
+                end_row, end_col = token.end
 
-            sanitized_source = tokenize.untokenize(safe_tokens)
-            sanitized_lines = sanitized_source.splitlines()
+                if not start_row <= line_number <= end_row:
+                    continue
 
-            if line_number > len(sanitized_lines):
-                return "[snippet unavailable]"
+                if start_row == end_row:
+                    begin = start_col
+                    finish = end_col
+                elif line_number == start_row:
+                    begin = start_col
+                    finish = len(target_line)
+                elif line_number == end_row:
+                    begin = 0
+                    finish = end_col
+                else:
+                    begin = 0
+                    finish = len(target_line)
 
-            return sanitized_lines[line_number - 1].strip()[:240]
+                begin = max(0, begin)
+                finish = min(finish, len(target_line))
+
+                if begin >= finish:
+                    continue
+
+                replacement = "<redacted>" if token.type == tokenize.STRING else ""
+
+                replacements.append((begin, finish, replacement))
+
+            sanitized = target_line
+
+            for begin, finish, replacement in sorted(replacements, reverse=True):
+                sanitized = sanitized[:begin] + replacement + sanitized[finish:]
+
+            return sanitized.strip()[:240]
 
         except (
             tokenize.TokenError,
@@ -214,7 +350,6 @@ class PythonAnalyzer:
         evidence: str,
         source_code: str,
     ) -> dict[str, Any]:
-
         return {
             **rule,
             "confidence": 0.95,
