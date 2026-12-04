@@ -1,4 +1,5 @@
 from app.api.routes.analysis import router as analysis_router
+from app.api.routes.github import router as github_router
 from app.middleware import RequestSizeLimitMiddleware
 from fastapi import FastAPI
 
@@ -13,7 +14,17 @@ app.add_middleware(
     max_body_size=1_000_000,
 )
 
-app.include_router(analysis_router, prefix="/api/v1", tags=["Code Analysis"])
+app.include_router(
+    analysis_router,
+    prefix="/api/v1",
+    tags=["Code Analysis"],
+)
+
+app.include_router(
+    github_router,
+    prefix="/api/v1",
+    tags=["GitHub Integration"],
+)
 
 
 @app.get("/")
@@ -28,7 +39,11 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "PR Sentinel AI", "version": "0.1.0"}
+    return {
+        "status": "healthy",
+        "service": "PR Sentinel AI",
+        "version": "0.1.0",
+    }
 
 
 @app.get("/about")

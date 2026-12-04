@@ -34,6 +34,19 @@ class Settings(BaseSettings):
         le=8192,
     )
 
+    github_enabled: bool = False
+    github_token: SecretStr | None = None
+    github_api_url: str = Field(
+        default="https://api.github.com",
+        min_length=1,
+        max_length=255,
+    )
+    github_timeout_seconds: float = Field(
+        default=15,
+        gt=0,
+        le=60,
+    )
+
     @model_validator(mode="after")
     def validate_provider_configuration(self) -> "Settings":
         """Ensure the selected provider has the required configuration."""
@@ -44,6 +57,13 @@ class Settings(BaseSettings):
 
             if not self.groq_api_key.get_secret_value().strip():
                 raise ValueError("GROQ_API_KEY cannot be empty.")
+
+        if self.github_enabled:
+            if self.github_token is None:
+                raise ValueError("GITHUB_TOKEN is required when GITHUB_ENABLED=true.")
+
+            if not self.github_token.get_secret_value().strip():
+                raise ValueError("GITHUB_TOKEN cannot be empty.")
 
         return self
 

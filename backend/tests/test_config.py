@@ -73,3 +73,59 @@ def test_groq_api_key_is_masked():
 
     assert "test-api-key" not in repr(config.groq_api_key)
     assert "test-api-key" not in str(config.groq_api_key)
+
+
+def test_settings_disable_github_by_default():
+    config = Settings(_env_file=None)
+
+    assert config.github_enabled is False
+    assert config.github_token is None
+    assert config.github_api_url == "https://api.github.com"
+    assert config.github_timeout_seconds == 15
+
+
+def test_settings_accept_valid_github_configuration():
+    config = Settings(
+        _env_file=None,
+        github_enabled=True,
+        github_token="github-test-token",
+    )
+
+    assert config.github_enabled is True
+    assert config.github_token.get_secret_value() == "github-test-token"
+
+
+def test_settings_reject_github_without_token():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            github_enabled=True,
+        )
+
+
+def test_settings_reject_empty_github_token():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            github_enabled=True,
+            github_token="   ",
+        )
+
+
+def test_github_token_is_masked():
+    config = Settings(
+        _env_file=None,
+        github_enabled=True,
+        github_token="github-test-token",
+    )
+
+    assert "github-test-token" not in repr(config.github_token)
+    assert "github-test-token" not in str(config.github_token)
+
+
+def test_settings_reject_invalid_github_timeout():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            github_timeout_seconds=0,
+        )
