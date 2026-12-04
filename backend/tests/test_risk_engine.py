@@ -157,3 +157,31 @@ def test_critical_finding_sets_critical_level():
 
     assert result["score"] == 20
     assert result["level"] == "critical"
+
+
+def test_same_finding_in_different_files_is_counted_separately():
+    engine = RiskEngine()
+
+    findings = [
+        {
+            "rule_id": "PY002",
+            "severity": "high",
+            "confidence": 0.95,
+            "file": "src/first.py",
+            "line": 10,
+        },
+        {
+            "rule_id": "PY002",
+            "severity": "high",
+            "confidence": 0.95,
+            "file": "src/second.py",
+            "line": 10,
+        },
+    ]
+
+    result = engine.calculate(findings)
+
+    assert result["total_findings"] == 2
+    assert result["score"] == 48
+    assert result["level"] == "high"
+    assert result["breakdown"]["high"] == 2

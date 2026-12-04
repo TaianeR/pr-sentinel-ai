@@ -228,3 +228,68 @@ def test_rule_catalog_contains_all_expected_rules():
         "PY006",
         "PY007",
     }
+
+
+def test_prepare_findings_preserves_valid_file_ids():
+    findings = [
+        {
+            "rule_id": "PY002",
+            "line": 10,
+            "file_id": "file_0",
+            "file": "src/auth.py",
+        },
+        {
+            "rule_id": "PY003",
+            "line": 20,
+            "file_id": "file_12",
+            "file": "src/database.py",
+        },
+    ]
+
+    result = AIInputGuard.prepare_findings(findings)
+
+    assert len(result) == 2
+    assert result[0]["file_id"] == "file_0"
+    assert result[1]["file_id"] == "file_12"
+    assert "file" not in result[0]
+    assert "file" not in result[1]
+
+
+def test_prepare_findings_rejects_invalid_file_ids():
+    invalid_ids = [
+        "src/auth.py",
+        "../file_0",
+        "file_-1",
+        "file_01",
+        "file_",
+        "",
+        123,
+        None,
+    ]
+
+    findings = [
+        {
+            "rule_id": "PY002",
+            "line": 10,
+            "file_id": file_id,
+        }
+        for file_id in invalid_ids
+    ]
+
+    result = AIInputGuard.prepare_findings(findings)
+
+    assert result == []
+
+
+def test_prepare_findings_preserves_single_file_without_file_id():
+    findings = [
+        {
+            "rule_id": "PY002",
+            "line": 10,
+        }
+    ]
+
+    result = AIInputGuard.prepare_findings(findings)
+
+    assert len(result) == 1
+    assert "file_id" not in result[0]

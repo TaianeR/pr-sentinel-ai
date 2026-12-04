@@ -1,5 +1,5 @@
 from app.ai.provider_factory import create_ai_provider
-from app.schemas.analysis import AnalysisRequest
+from app.schemas.analysis import AnalysisRequest, BatchAnalysisRequest
 from app.services.analysis_service import AnalysisService
 from fastapi import APIRouter
 
@@ -13,3 +13,16 @@ def analyze_code(request: AnalysisRequest):
         source_code=request.source_code,
         filename=request.filename,
     )
+
+
+@router.post("/analyze/batch")
+def analyze_batch(request: BatchAnalysisRequest):
+    files = [
+        {
+            "filename": file.filename,
+            "source_code": file.source_code,
+        }
+        for file in request.files
+    ]
+
+    return analysis_service.analyze_batch(files)

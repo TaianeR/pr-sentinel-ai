@@ -12,7 +12,17 @@ class MockProvider:
         self,
         findings: list[dict[str, Any]],
         risk: dict[str, Any],
+        *,
+        is_batch: bool = False,
     ) -> AIReviewResponse:
+        """Generate deterministic mock explanations."""
+
+        if is_batch and not all("file_id" in finding for finding in findings):
+            raise ValueError("All batch findings must contain a file_id.")
+
+        if not is_batch and any("file_id" in finding for finding in findings):
+            raise ValueError("Single-file findings must not contain a file_id.")
+
         if not findings:
             return AIReviewResponse(
                 summary="No issues were detected by the static analyzer.",
@@ -26,20 +36,23 @@ class MockProvider:
         explanations = []
 
         for finding in findings:
-            explanations.append(
-                {
-                    "rule_id": finding["rule_id"],
-                    "title": finding["title"],
-                    "severity": finding["severity"],
-                    "line": finding["line"],
-                    "explanation": (
-                        f"The static analyzer detected: "
-                        f"{finding['title']}. "
-                        "This finding should be reviewed in its code context."
-                    ),
-                    "recommendation": finding["recommendation"],
-                }
-            )
+            explanation = {
+                "rule_id": finding["rule_id"],
+                "title": finding["title"],
+                "severity": finding["severity"],
+                "line": finding["line"],
+                "explanation": (
+                    f"The static analyzer detected: "
+                    f"{finding['title']}. "
+                    "This finding should be reviewed in its code context."
+                ),
+                "recommendation": finding["recommendation"],
+            }
+
+            if is_batch:
+                explanation["file_id"] = finding["file_id"]
+
+            explanations.append(explanation)
 
         return AIReviewResponse(
             summary=(

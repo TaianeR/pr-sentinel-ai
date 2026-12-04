@@ -1,3 +1,4 @@
+import re
 from types import MappingProxyType
 from typing import Any, ClassVar
 
@@ -88,6 +89,8 @@ class AIInputGuard:
         {"critical", "high", "medium", "low", "info"}
     )
 
+    FILE_ID_PATTERN: ClassVar[re.Pattern[str]] = re.compile(r"file_(0|[1-9][0-9]*)\Z")
+
     @classmethod
     def prepare_findings(
         cls,
@@ -98,6 +101,7 @@ class AIInputGuard:
 
         Untrusted fields such as evidence, code snippets, filenames,
         titles and recommendations are deliberately excluded.
+        Only internally generated file identifiers are preserved.
         """
 
         safe_findings = []
@@ -124,15 +128,26 @@ class AIInputGuard:
             if type(line) is not int or line < 1:
                 continue
 
-            safe_findings.append(
-                {
-                    "rule_id": rule_id,
-                    "title": trusted_rule["title"],
-                    "severity": trusted_rule["severity"],
-                    "recommendation": trusted_rule["recommendation"],
-                    "line": line,
-                }
-            )
+            safe_finding = {
+                "rule_id": rule_id,
+                "title": trusted_rule["title"],
+                "severity": trusted_rule["severity"],
+                "recommendation": trusted_rule["recommendation"],
+                "line": line,
+            }
+
+            if "file_id" in finding:
+                file_id = finding["file_id"]
+
+                if (
+                    not isinstance(file_id, str)
+                    or cls.FILE_ID_PATTERN.fullmatch(file_id) is None
+                ):
+                    continue
+
+                safe_finding["file_id"] = file_id
+
+            safe_findings.append(safe_finding)
 
         return safe_findings
 

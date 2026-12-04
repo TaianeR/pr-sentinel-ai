@@ -15,6 +15,8 @@ class AIProvider(Protocol):
         self,
         findings: list[dict[str, Any]],
         risk: dict[str, Any],
+        *,
+        is_batch: bool = False,
     ) -> AIReviewResponse:
         """Generate structured explanations based on deterministic results."""
         ...

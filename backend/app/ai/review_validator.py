@@ -8,13 +8,29 @@ def validate_ai_review(
     review: AIReviewResponse,
     findings: list[dict[str, Any]],
     provider: str,
+    *,
+    is_batch: bool = False,
 ) -> AIReviewResult:
     """
     Validate AI explanations against deterministic findings.
 
-    The AI cannot create, duplicate, omit, or reclassify findings.
-    Each explanation must reference the exact finding and line.
+    The AI cannot create, duplicate, omit, reclassify, or
+    associate findings with the wrong file.
     """
+
+    if is_batch:
+        if any("file_id" not in finding for finding in findings):
+            raise ValueError("All batch findings must contain a file_id.")
+
+        if any(explanation.file_id is None for explanation in review.explanations):
+            raise ValueError("All batch explanations must contain a file_id.")
+
+    else:
+        if any("file_id" in finding for finding in findings):
+            raise ValueError("Single-file findings must not contain a file_id.")
+
+        if any(explanation.file_id is not None for explanation in review.explanations):
+            raise ValueError("Single-file explanations must not contain a file_id.")
 
     expected = Counter(
         (
@@ -22,6 +38,7 @@ def validate_ai_review(
             finding["title"],
             finding["severity"],
             finding["line"],
+            finding.get("file_id"),
         )
         for finding in findings
     )
@@ -32,6 +49,7 @@ def validate_ai_review(
             explanation.title,
             explanation.severity,
             explanation.line,
+            explanation.file_id,
         )
         for explanation in review.explanations
     )
