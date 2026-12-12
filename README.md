@@ -1,57 +1,67 @@
 # PR Sentinel AI
 
-**AI-assisted security analysis for Python code and GitHub Pull Requests, combining deterministic static analysis, risk assessment, and validated AI explanations.**
+**AI-assisted security analysis for Python code and GitHub Pull Requests, combining deterministic static analysis, heuristic risk scoring, and validated AI explanations.**
 
-PR Sentinel AI is a Python security analysis platform designed to identify potentially dangerous code patterns, assess security risks, and provide contextual explanations with the assistance of AI.
+PR Sentinel AI is a security analysis platform that identifies potentially risky Python code patterns, evaluates findings through a deterministic risk engine, and provides contextual explanations using an optional AI provider.
 
-The project combines deterministic static analysis, a risk assessment engine, optional AI-powered explanations, and GitHub Pull Request integration.
+The platform combines a Python AST-based analyzer, a heuristic risk engine, an AI review layer, a FastAPI backend, and a React frontend.
 
-Security findings and risk classifications are generated independently of AI. The AI layer explains existing findings but cannot create, remove, or reclassify them.
+**Security findings and risk classifications are generated independently of AI.** The AI layer explains existing findings but cannot create, remove, or reclassify them or modify the deterministic risk assessment.
 
-> **Project status:** Backend MVP with Python static analysis, batch analysis, Groq integration, and GitHub Pull Request analysis.
+> **Project status:** Functional full-stack project with Python static analysis, batch processing, GitHub Pull Request integration, optional Groq explanations, and a React interface.
 
 ## Key Features
 
-- **Static analysis:** Detects potentially dangerous Python code patterns using the Abstract Syntax Tree (AST).
-- **Deterministic risk assessment:** Calculates risk scores and classifications independently of AI.
-- **AI-assisted explanations:** Uses Groq to generate structured explanations for detected findings.
-- **Finding validation:** Validates AI explanations against the original security findings.
+- **Python static analysis:** Detects potentially dangerous code patterns using the Abstract Syntax Tree (AST).
+- **Deterministic risk assessment:** Calculates a transparent heuristic risk score based on finding severity and confidence.
+- **AI-assisted explanations:** Uses Groq to provide structured explanations and recommendations.
+- **AI response validation:** Validates AI-generated explanations against the original deterministic findings.
 - **Graceful degradation:** Static analysis remains available when the AI provider fails.
-- **Batch analysis:** Analyzes multiple Python files with configurable limits.
-- **GitHub Pull Request analysis:** Retrieves and analyzes Python files from a Pull Request using the GitHub REST API.
+- **Batch analysis:** Analyzes multiple Python files in one request.
+- **GitHub Pull Request analysis:** Retrieves and analyzes Python files from a Pull Request through the GitHub REST API.
 - **Fork support:** Supports Pull Requests originating from fork repositories.
-- **Input validation:** Restricts AI input to known security rules and trusted metadata.
-- **Data minimization:** Does not send raw source-code snippets or evidence to the AI provider.
-- **Secret redaction:** Sanitizes sensitive string literals and comments from code snippets.
-- **Request protection:** Enforces request-size limits and validates external repository data.
+- **Partial analysis reporting:** Identifies oversized files that cannot be analyzed and explicitly reports incomplete coverage.
+- **Secret redaction:** Sanitizes string literals and comments in displayed code snippets.
+- **Input validation:** Validates request data, repository metadata, file paths, and external API responses.
+- **React frontend:** Provides an interface for code analysis and GitHub Pull Request analysis.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Python Source Code] --> B[FastAPI]
-    P[GitHub Pull Request] --> GH[GitHub Client]
+    A[Python Source Code] --> B[React Frontend]
+    P[GitHub Pull Request] --> B
+
+    B --> API[FastAPI Backend]
+    API --> GH[GitHub Client]
     GH --> PR[Pull Request Service]
-    PR --> B
-    B --> C[Python AST Analyzer]
-    C --> D[Security Findings]
-    D --> E[Risk Engine]
-    D --> F[AI Input Guard]
-    E --> G[Analysis Service]
-    F --> H[AI Provider]
-    H --> I[Groq]
-    H --> J[Mock Provider]
-    I --> K[AI Review Validator]
-    J --> K
-    K --> G
-    G --> L[Structured API Response]
+    PR --> AS[Analysis Service]
+
+    API --> AS
+    AS --> AST[Python AST Analyzer]
+    AST --> F[Security Findings]
+
+    F --> R[Risk Engine]
+    F --> G[AI Input Guard]
+    R --> AS
+
+    G --> AI[AI Provider]
+    AI --> GR[Groq]
+    AI --> MK[Mock Provider]
+
+    GR --> V[AI Review Validator]
+    MK --> V
+
+    V --> AS
+    AS --> OUT[Structured Analysis Response]
+    OUT --> B
 ```
 
 The architecture separates deterministic security analysis from AI-generated explanations.
 
-The GitHub integration retrieves Pull Request metadata and Python file contents at the Pull Request's head commit. Retrieved files are sent to the existing analysis service.
+The GitHub integration retrieves Pull Request metadata and Python file contents at the Pull Request's head commit. Retrieved files are processed by the same analysis service used for individual and batch analysis.
 
-The AI provider cannot create, remove, or reclassify security findings, nor modify the deterministic risk assessment.
+The AI provider cannot modify deterministic findings, severity classifications, or risk scores.
 
 ## Security Rules
 
@@ -60,25 +70,85 @@ The AI provider cannot create, remove, or reclassify security findings, nor modi
 | PY001 | Invalid Python syntax | Info |
 | PY002 | Dynamic code execution using `eval()` | High |
 | PY003 | Dynamic code execution using `exec()` | High |
-| PY004 | Operating system command execution | Medium |
-| PY005 | Potentially unsafe deserialization using `pickle` | High |
-| PY006 | Possible hardcoded secrets | High |
+| PY004 | Operating system command execution using `os.system()` | Medium |
+| PY005 | Potentially unsafe deserialization using `pickle.load()` or `pickle.loads()` | High |
+| PY006 | Possible hardcoded secrets in credential-like variables | High |
 | PY007 | Subprocess execution with `shell=True` | High |
 
-These rules identify potentially risky patterns. They do not replace a complete security audit or guarantee that code is free from vulnerabilities.
+These rules detect specific potentially risky patterns. They do not provide complete vulnerability coverage and cannot guarantee that analyzed code is secure.
+
+## Risk Assessment
+
+Risk scoring is deterministic and independent of AI-generated content.
+
+The `RiskEngine`:
+
+1. Deduplicates findings when their rule ID, filename, and line number provide a complete identity.
+2. Applies a severity weight to each unique finding.
+3. Adjusts each weight using the finding's confidence value.
+4. Calculates a score capped at 100.
+5. Determines the final risk level using both the score and the highest finding severity.
+
+### Severity weights
+
+| Severity | Weight |
+|---|---:|
+| Critical | 40 |
+| High | 25 |
+| Medium | 12 |
+| Low | 5 |
+| Info | 0 |
+
+The weighted score is calculated as:
+
+```text
+score = min(round(sum(severity_weight * confidence)), 100)
+```
+
+### Score thresholds
+
+| Score | Risk level |
+|---|---|
+| 0–24 | Low |
+| 25–49 | Medium |
+| 50–74 | High |
+| 75–100 | Critical |
+
+The final classification cannot be lower than the highest non-informational finding severity.
+
+**Important:** This is a heuristic risk indicator, not a probability of exploitation, a confirmed vulnerability rating, or a substitute for a professional security assessment.
 
 ## Technology Stack
 
-- **Language:** Python
-- **API:** FastAPI
-- **Data validation:** Pydantic
-- **HTTP client:** HTTPX
-- **GitHub integration:** GitHub REST API
-- **AI provider:** Groq API
-- **AI model:** `openai/gpt-oss-20b` (configurable)
-- **Static analysis:** Python AST
-- **Testing:** Pytest
-- **Code quality:** Ruff
+### Backend
+
+- Python
+- FastAPI
+- Pydantic
+- HTTPX
+- Python AST
+- Pytest
+- Ruff
+
+### AI
+
+- Groq API
+- `openai/gpt-oss-20b` (configurable)
+- Custom AI input guard
+- AI review response validator
+- Mock provider for local development and testing
+
+### Frontend
+
+- React
+- TypeScript
+- Vite
+- CSS
+
+### Integration
+
+- GitHub REST API
+- Read-only Pull Request and repository content access
 
 ## Project Structure
 
@@ -114,11 +184,21 @@ pr-sentinel-ai/
 │   │   ├── main.py
 │   │   └── middleware.py
 │   └── tests/
+├── frontend/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── App.css
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   └── main.tsx
+│   ├── package.json
+│   └── vite.config.ts
 ├── .env.example
 ├── .gitignore
 ├── LICENSE
 ├── requirements.txt
-└── requirements-dev.txt
+├── requirements-dev.txt
+└── README.md
 ```
 
 ## Getting Started
@@ -127,6 +207,7 @@ pr-sentinel-ai/
 
 - Python 3.11 or newer
 - pip
+- Node.js and npm
 - A Groq API key for AI-powered explanations (optional)
 - A GitHub fine-grained personal access token for GitHub integration (optional)
 
@@ -137,7 +218,7 @@ git clone https://github.com/TaianeR/pr-sentinel-ai.git
 cd pr-sentinel-ai
 ```
 
-### 2. Create a virtual environment
+### 2. Create and activate a Python virtual environment
 
 **Windows PowerShell:**
 
@@ -146,7 +227,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 3. Install dependencies
+### 3. Install backend dependencies
+
+From the project root:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -155,34 +238,52 @@ python -m pip install -r requirements-dev.txt
 
 ### 4. Configure environment variables
 
-Copy the example configuration:
+Create your local environment file:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and configure the providers you intend to use.
+Edit `.env` according to the providers you intend to use.
 
-**Example — AI configuration:**
+#### AI configuration
+
+To enable Groq explanations:
 
 ```dotenv
 AI_PROVIDER=groq
 GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-20b
-
 AI_TIMEOUT_SECONDS=20
 AI_MAX_TOKENS=2000
 ```
 
-To use deterministic analysis without an external AI provider:
+To use the mock provider without an external AI service:
 
 ```dotenv
 AI_PROVIDER=mock
 ```
 
-**Important:** Never commit your `.env` file or expose API keys and access tokens.
+Deterministic analysis works independently of an external AI provider.
 
-### 5. Run the API
+#### GitHub configuration
+
+GitHub integration is disabled by default.
+
+To enable it:
+
+```dotenv
+GITHUB_ENABLED=true
+GITHUB_TOKEN=your_github_read_only_token
+GITHUB_API_URL=https://api.github.com
+GITHUB_TIMEOUT_SECONDS=15
+```
+
+`GITHUB_TOKEN` is required when GitHub integration is enabled.
+
+**Security:** Never commit `.env` or expose API keys and access tokens.
+
+### 5. Run the backend
 
 From the project root:
 
@@ -190,13 +291,58 @@ From the project root:
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
-The API will be available at:
+The backend will be available at:
 
 - API: http://127.0.0.1:8000
 - Swagger documentation: http://127.0.0.1:8000/docs
 - OpenAPI schema: http://127.0.0.1:8000/openapi.json
+- Health check: http://127.0.0.1:8000/health
+
+### 6. Run the frontend
+
+Open a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend will be available at:
+
+http://127.0.0.1:5173/
+
+The Vite development server proxies `/api` requests to the backend at `http://127.0.0.1:8000`.
+
+Keep both backend and frontend processes running while using the application.
+
+### 7. Build the frontend
+
+From the `frontend` directory:
+
+```powershell
+npm run build
+```
+
+The production build is generated by Vite after TypeScript compilation.
 
 ## API Usage
+
+All application endpoints are versioned under `/api/v1`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/analyze` | Analyze one Python file |
+| POST | `/api/v1/analyze/batch` | Analyze multiple Python files |
+| POST | `/api/v1/github/pull-request` | Analyze a GitHub Pull Request |
+
+Additional endpoints:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | API welcome information |
+| GET | `/health` | Health status |
+| GET | `/about` | Project information |
 
 ### Analyze Python source code
 
@@ -215,7 +361,14 @@ POST /api/v1/analyze
 }
 ```
 
-The response includes detected findings, deterministic risk assessment, and AI-generated explanations when the provider is available.
+The response includes:
+
+- Filename
+- Security findings
+- Risk score and classification
+- Finding breakdown
+- AI review status
+- Explanations and recommendations when available
 
 ### Batch analysis
 
@@ -225,7 +378,7 @@ The response includes detected findings, deterministic risk assessment, and AI-g
 POST /api/v1/analyze/batch
 ```
 
-This endpoint analyzes multiple Python files in a single request.
+This endpoint analyzes multiple Python files in one request and calculates an aggregate risk assessment.
 
 Current limits:
 
@@ -234,8 +387,6 @@ Current limits:
 - Maximum 500,000 combined source characters.
 
 ### GitHub Pull Request analysis
-
-PR Sentinel AI can retrieve and analyze Python files from an existing GitHub Pull Request.
 
 **Endpoint:**
 
@@ -253,19 +404,20 @@ POST /api/v1/github/pull-request
 }
 ```
 
-The endpoint:
+The integration:
 
 1. Validates the repository owner, repository name, and Pull Request number.
 2. Retrieves Pull Request metadata from GitHub.
 3. Identifies the source repository and head commit SHA.
 4. Retrieves the modified file list.
-5. Fetches supported Python files from the Pull Request's head commit.
-6. Sends the files to the existing batch analysis service.
-7. Returns Pull Request metadata, file statistics, findings, risk assessment, and AI review.
+5. Selects supported Python files.
+6. Fetches file contents from the Pull Request's head commit.
+7. Sends eligible files to the batch analysis service.
+8. Returns Pull Request metadata, file statistics, findings, risk assessment, and AI review.
 
-The integration supports fork-based Pull Requests.
+Fork-based Pull Requests are supported.
 
-**Example PowerShell request:**
+#### Example PowerShell request
 
 ```powershell
 $body = @{
@@ -281,81 +433,83 @@ Invoke-RestMethod `
     -Body $body
 ```
 
-#### GitHub integration configuration
+#### GitHub token permissions
 
-GitHub integration is disabled by default.
+Create a fine-grained personal access token and restrict its repository access to the repositories that need to be analyzed.
 
-To enable it, configure the following variables in `.env`:
-
-```dotenv
-GITHUB_ENABLED=true
-GITHUB_TOKEN=your_github_read_only_token
-GITHUB_API_URL=https://api.github.com
-GITHUB_TIMEOUT_SECONDS=15
-```
-
-**Token permissions**
-
-Create a GitHub fine-grained personal access token and restrict its repository access to the repositories that need to be analyzed.
-
-Use these repository permissions:
+Required repository permissions:
 
 | Permission | Access |
 |---|---|
 | Pull requests | Read-only |
 | Contents | Read-only |
 
-The integration does not require write permissions to repositories.
-
-Keep the token in the local `.env` file. Never commit it or share it publicly.
+The integration does not require repository write permissions.
 
 #### GitHub integration limits
 
-The current implementation applies the following limits:
-
-- Maximum 10 Python files per Pull Request.
+- Maximum 10 eligible Python files per Pull Request.
 - Maximum 100,000 characters per Python file.
 - Maximum 500,000 combined source characters.
-- Bounded GitHub API pagination.
-- Maximum 10 pages of 100 files each.
-- Maximum 1.5 MB for an individual content API response.
-- HTTP timeout configured through `GITHUB_TIMEOUT_SECONDS`.
+- Maximum 10 pages of 100 files each when retrieving the changed-file list.
+- Maximum 1.5 MB for an individual GitHub API response.
+- GitHub request timeout configurable through `GITHUB_TIMEOUT_SECONDS`.
+- Only supported Python files are analyzed.
+- Non-Python and removed files are skipped.
 
-Only supported Python files are analyzed. Non-Python and removed files are skipped.
+#### Complete and partial analysis
+
+The API reports an `analysis_status` field:
+
+| Status | Meaning |
+|---|---|
+| `complete` | All eligible Python files were analyzed. |
+| `partial` | One or more oversized Python files were skipped. |
+
+When a file exceeds the supported size, the integration skips that file rather than truncating its source code.
+
+The response includes file statistics such as:
+
+- `analyzed`
+- `skipped_non_python`
+- `skipped_removed`
+- `skipped_oversized`
+- `skipped_files`
+
+Each skipped oversized file includes a reason code.
+
+**Important:** In a partial analysis, findings and risk scores represent only the files that were successfully analyzed. They do not represent a complete assessment of the Pull Request.
+
+If no analyzable Python files remain, the request returns an error instead of presenting an empty result as a successful analysis.
 
 The integration reads the Pull Request's head commit. It does not clone repositories, execute code, modify files, create commits, or merge Pull Requests.
 
-## Risk Assessment
-
-Risk assessment is calculated independently of AI-generated content.
-
-The engine considers finding severity and confidence, applies its scoring logic, and determines an overall risk classification.
-
-The AI layer provides context and explanations but does not control the risk score or classification.
-
 ## Testing and Code Quality
 
-The project includes automated tests covering:
+The automated test suite covers:
 
-- Static analysis and security rules.
-- Risk scoring and classification.
-- AI input validation and response validation.
+- Python static analysis and security rules.
+- Scope-aware import and alias resolution.
+- Risk scoring, confidence weighting, and deduplication.
+- AI input protection and response validation.
 - Groq provider behavior and failure handling.
 - Batch analysis and request-size protection.
 - GitHub API client validation and error handling.
 - Pull Request metadata and file retrieval.
-- GitHub API endpoint behavior.
+- Oversized file handling and partial analysis.
+- API endpoint behavior.
 
-**Latest recorded validation:**
+### Latest recorded validation
 
-- **216 automated tests passed**
+- **223 automated tests passed**
 - Ruff lint checks passed.
 - Ruff formatting checks passed.
+- Frontend production build passed.
 
-Run the test suite:
+Run backend tests:
 
 ```powershell
-python -m pytest .\backend\tests -v
+python -m pytest .\backend -q
 ```
 
 Run Ruff:
@@ -365,46 +519,54 @@ python -m ruff check .\backend
 python -m ruff format --check .\backend
 ```
 
+Build the frontend:
+
+```powershell
+cd frontend
+npm run build
+```
+
 ## Security Considerations
 
 PR Sentinel AI follows several security-oriented design principles:
 
 - Untrusted source code is analyzed but never executed.
 - AI-generated explanations cannot modify deterministic findings or risk assessments.
-- AI input is validated against known rules and trusted metadata.
-- Raw source snippets and evidence are not sent to the AI provider.
-- Sensitive string literals and comments are redacted from code snippets.
-- GitHub API requests use the official HTTPS API host.
+- AI input is prepared through a dedicated input guard.
+- Sensitive string literals and comments are redacted from displayed code snippets.
+- GitHub requests use the official HTTPS API host.
 - GitHub API redirects are not followed.
 - Repository names, file paths, commit SHAs, and Pull Request numbers are validated.
 - GitHub integration uses read-only repository permissions.
-- File retrieval and response sizes are bounded.
+- File retrieval, API response sizes, request sizes, and timeouts are bounded.
 - AI failures do not prevent deterministic analysis results from being returned.
 
-**Important limitation:** Finding validation checks the identity of findings referenced by the AI. It does not guarantee that every natural-language explanation or recommendation is factually correct.
+**Important limitation:** Validating AI references against existing findings does not guarantee that every natural-language explanation or recommendation is factually correct.
 
 This project is an analysis aid, not a substitute for professional security review.
 
 ## Current Limitations
 
 - Python source-code analysis only.
+- Detection is limited to the implemented security rules.
 - GitHub Pull Request analysis is initiated through an API request; automatic webhook-triggered analysis is not implemented.
 - No GitHub App integration yet.
 - No automatic repository cloning or Pull Request checkout.
 - No automatic code modifications, commits, or merges.
-- No frontend dashboard implemented yet.
-- No persistent analysis history implemented yet.
+- No persistent analysis history.
+- No production deployment documented.
 
 ## Roadmap
 
-Planned improvements include:
+Potential future improvements:
 
 - GitHub webhook integration and automated Pull Request analysis.
 - GitHub App integration.
+- Additional Python security rules and broader vulnerability coverage.
 - Support for additional programming languages.
-- Security reporting and analysis history.
-- Frontend dashboard.
+- Persistent analysis history and security reports.
 - CI/CD integration.
+- Frontend UX improvements and expanded reporting.
 
 ## License
 
