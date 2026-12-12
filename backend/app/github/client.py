@@ -13,6 +13,10 @@ class GitHubAPIError(Exception):
     """Raised when the GitHub API returns an unsuccessful response."""
 
 
+class GitHubFileTooLargeError(GitHubAPIError):
+    """Raised when a GitHub file exceeds the supported source size."""
+
+
 class GitHubClient:
     """Read-only client for retrieving GitHub Pull Request data."""
 
@@ -327,17 +331,25 @@ class GitHubClient:
             isinstance(declared_size, bool)
             or not isinstance(declared_size, int)
             or declared_size < 0
-            or declared_size > self.MAX_FILE_CHARACTERS
         ):
-            raise GitHubAPIError("GitHub file exceeds the maximum supported size.")
+            raise GitHubAPIError("GitHub returned invalid file size metadata.")
+
+        if declared_size > self.MAX_FILE_CHARACTERS:
+            raise GitHubFileTooLargeError(
+                "GitHub file exceeds the maximum supported size."
+            )
 
         if len(content) > self.MAX_CONTENT_RESPONSE_BYTES:
             raise GitHubAPIError(
                 "GitHub file response exceeds the maximum supported size."
             )
 
+        # GitHub may wrap Base64 content with whitespace and line breaks.
+        # Remove only ASCII whitespace before strict Base64 validation.
+        normalized_content = content.translate(str.maketrans("", "", " \t\r\n"))
+
         try:
-            decoded = base64.b64decode(content, validate=True)
+            decoded = base64.b64decode(normalized_content, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise GitHubAPIError(
                 "GitHub returned invalid Base64 file content."
@@ -351,7 +363,12 @@ class GitHubClient:
         except UnicodeDecodeError as exc:
             raise GitHubAPIError("GitHub file is not valid UTF-8 text.") from exc
 
-        if not source_code or len(source_code) > self.MAX_FILE_CHARACTERS:
-            raise GitHubAPIError("GitHub file exceeds the maximum supported size.")
+        if not source_code:
+            raise GitHubAPIError("GitHub returned empty file content.")
+
+        if len(source_code) > self.MAX_FILE_CHARACTERS:
+            raise GitHubFileTooLargeError(
+                "GitHub file exceeds the maximum supported size."
+            )
 
         return source_code

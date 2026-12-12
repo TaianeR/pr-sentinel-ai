@@ -1,6 +1,10 @@
 from typing import Any
 
-from app.github.client import GitHubAPIError, GitHubClient
+from app.github.client import (
+    GitHubAPIError,
+    GitHubClient,
+    GitHubFileTooLargeError,
+)
 from app.services.analysis_service import AnalysisService
 
 
@@ -100,10 +104,10 @@ class GitHubPullRequestService:
             pull_number,
         )
 
-        analysis_files: list[dict[str, str]] = []
         skipped_non_python = 0
         skipped_removed = 0
-        total_characters = 0
+        skipped_oversized = 0
+        skipped_files: list[dict[str, str]] = []
 
         supported_statuses = {
             "added",
@@ -113,6 +117,9 @@ class GitHubPullRequestService:
             "changed",
         }
 
+        eligible_python_files: list[str] = []
+
+        # Validate all metadata and count eligible Python files first.
         for file_data in modified_files:
             if not isinstance(file_data, dict):
                 raise GitHubAPIError(
@@ -145,26 +152,49 @@ class GitHubPullRequestService:
                 skipped_non_python += 1
                 continue
 
-            if len(analysis_files) >= self.MAX_PYTHON_FILES:
-                raise GitHubAPIError(
-                    "Pull Request exceeds the maximum of 10 Python files."
-                )
+            eligible_python_files.append(path)
 
-            source_code = self.github_client.get_file_content(
-                head_owner,
-                head_repo,
-                path,
-                head_sha,
-            )
+        if len(eligible_python_files) > self.MAX_PYTHON_FILES:
+            raise GitHubAPIError("Pull Request exceeds the maximum of 10 Python files.")
+
+        analysis_files: list[dict[str, str]] = []
+        total_characters = 0
+
+        # Retrieve and analyze only fully validated files.
+        for path in eligible_python_files:
+            try:
+                source_code = self.github_client.get_file_content(
+                    head_owner,
+                    head_repo,
+                    path,
+                    head_sha,
+                )
+            except GitHubFileTooLargeError:
+                skipped_oversized += 1
+                skipped_files.append(
+                    {
+                        "filename": path,
+                        "reason": "file_too_large",
+                    }
+                )
+                continue
+            except GitHubAPIError as exc:
+                raise GitHubAPIError(
+                    f"Failed to retrieve Python file '{path}': {exc}"
+                ) from exc
 
             if not isinstance(source_code, str) or not source_code:
                 raise GitHubAPIError("GitHub returned invalid Python source code.")
 
             if len(source_code) > GitHubClient.MAX_FILE_CHARACTERS:
-                raise GitHubAPIError(
-                    "Pull Request contains a Python file exceeding "
-                    "the maximum file size."
+                skipped_oversized += 1
+                skipped_files.append(
+                    {
+                        "filename": path,
+                        "reason": "file_too_large",
+                    }
                 )
+                continue
 
             total_characters += len(source_code)
 
@@ -182,7 +212,8 @@ class GitHubPullRequestService:
 
         if not analysis_files:
             raise GitHubAPIError(
-                "Pull Request does not contain analyzable Python files."
+                "Pull Request does not contain analyzable Python files "
+                "after skipping oversized files."
             )
 
         analysis = self.analysis_service.analyze_batch(analysis_files)
@@ -197,10 +228,13 @@ class GitHubPullRequestService:
                 "head_sha": head_sha,
                 "source_repository": f"{head_owner}/{head_repo}",
             },
+            "analysis_status": ("partial" if skipped_oversized else "complete"),
             "files": {
                 "analyzed": len(analysis_files),
                 "skipped_non_python": skipped_non_python,
                 "skipped_removed": skipped_removed,
+                "skipped_oversized": skipped_oversized,
+                "skipped_files": skipped_files,
             },
             "analysis": analysis,
         }

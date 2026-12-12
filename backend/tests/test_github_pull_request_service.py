@@ -1,5 +1,8 @@
 import pytest
-from app.github.client import GitHubAPIError
+from app.github.client import (
+    GitHubAPIError,
+    GitHubFileTooLargeError,
+)
 from app.github.pull_request_service import GitHubPullRequestService
 
 
@@ -76,11 +79,15 @@ def test_analyze_pull_request_supports_forks_and_skips_other_files(
     result = service.analyze("owner", "repo", 12)
 
     assert result["pull_request"]["number"] == 12
-    assert result["pull_request"]["source_repository"] == ("fork-owner/fork-repo")
+    assert result["pull_request"]["source_repository"] == "fork-owner/fork-repo"
+    assert result["analysis_status"] == "complete"
+
     assert result["files"] == {
         "analyzed": 1,
         "skipped_non_python": 1,
         "skipped_removed": 1,
+        "skipped_oversized": 0,
+        "skipped_files": [],
     }
 
     assert github_client.content_requests == [
@@ -122,7 +129,42 @@ def test_analyze_pull_request_rejects_more_than_ten_python_files():
     with pytest.raises(GitHubAPIError, match="maximum of 10"):
         service.analyze("owner", "repo", 12)
 
-    assert len(github_client.content_requests) == 10
+    assert github_client.content_requests == []
+    assert analysis_service.received_files is None
+
+
+def test_analyze_pull_request_rejects_more_than_ten_files_even_if_some_are_oversized():
+    files = [
+        {
+            "filename": f"module_{index}.py",
+            "status": "modified",
+        }
+        for index in range(11)
+    ]
+
+    class OversizedFirstFileGitHubClient(FakeGitHubClient):
+        def get_file_content(self, owner, repo, path, commit_sha):
+            self.content_requests.append((owner, repo, path, commit_sha))
+
+            if path == "module_0.py":
+                raise GitHubFileTooLargeError(
+                    "GitHub file exceeds the maximum supported size."
+                )
+
+            return self.source_code
+
+    github_client = OversizedFirstFileGitHubClient(files=files)
+    analysis_service = FakeAnalysisService()
+
+    service = GitHubPullRequestService(
+        github_client=github_client,
+        analysis_service=analysis_service,
+    )
+
+    with pytest.raises(GitHubAPIError, match="maximum of 10"):
+        service.analyze("owner", "repo", 12)
+
+    assert github_client.content_requests == []
     assert analysis_service.received_files is None
 
 
@@ -208,7 +250,63 @@ def test_analyze_pull_request_rejects_invalid_commit_sha():
     assert analysis_service.received_files is None
 
 
-def test_analyze_pull_request_rejects_oversized_python_file():
+def test_analyze_pull_request_skips_oversized_file_and_analyzes_remaining_files():
+    github_client = FakeGitHubClient(
+        files=[
+            {
+                "filename": "large.py",
+                "status": "modified",
+            },
+            {
+                "filename": "main.py",
+                "status": "modified",
+            },
+        ]
+    )
+
+    class OversizedFileGitHubClient(FakeGitHubClient):
+        def get_file_content(self, owner, repo, path, commit_sha):
+            self.content_requests.append((owner, repo, path, commit_sha))
+
+            if path == "large.py":
+                return "x" * 100_001
+
+            return "print('safe')"
+
+    github_client = OversizedFileGitHubClient(files=github_client.files)
+    analysis_service = FakeAnalysisService()
+
+    service = GitHubPullRequestService(
+        github_client=github_client,
+        analysis_service=analysis_service,
+    )
+
+    result = service.analyze("owner", "repo", 12)
+
+    assert result["analysis_status"] == "partial"
+
+    assert result["files"] == {
+        "analyzed": 1,
+        "skipped_non_python": 0,
+        "skipped_removed": 0,
+        "skipped_oversized": 1,
+        "skipped_files": [
+            {
+                "filename": "large.py",
+                "reason": "file_too_large",
+            }
+        ],
+    }
+
+    assert analysis_service.received_files == [
+        {
+            "filename": "main.py",
+            "source_code": "print('safe')",
+        }
+    ]
+
+
+def test_analyze_pull_request_rejects_when_all_python_files_are_oversized():
     github_client = FakeGitHubClient(
         files=[
             {
@@ -225,9 +323,13 @@ def test_analyze_pull_request_rejects_oversized_python_file():
         analysis_service=analysis_service,
     )
 
-    with pytest.raises(GitHubAPIError, match="maximum file size"):
+    with pytest.raises(
+        GitHubAPIError,
+        match="after skipping oversized files",
+    ):
         service.analyze("owner", "repo", 12)
 
+    assert len(github_client.content_requests) == 1
     assert analysis_service.received_files is None
 
 
@@ -255,4 +357,87 @@ def test_analyze_pull_request_rejects_excessive_combined_size():
         service.analyze("owner", "repo", 12)
 
     assert len(github_client.content_requests) == 6
+    assert analysis_service.received_files is None
+
+
+def test_analyze_pull_request_skips_github_file_too_large_exception():
+    class OversizedFileGitHubClient(FakeGitHubClient):
+        def get_file_content(self, owner, repo, path, commit_sha):
+            self.content_requests.append((owner, repo, path, commit_sha))
+
+            if path == "backend/large_module.py":
+                raise GitHubFileTooLargeError(
+                    "GitHub file exceeds the maximum supported size."
+                )
+
+            return "print('safe')"
+
+    github_client = OversizedFileGitHubClient(
+        files=[
+            {
+                "filename": "backend/large_module.py",
+                "status": "modified",
+            },
+            {
+                "filename": "backend/main.py",
+                "status": "modified",
+            },
+        ]
+    )
+    analysis_service = FakeAnalysisService()
+
+    service = GitHubPullRequestService(
+        github_client=github_client,
+        analysis_service=analysis_service,
+    )
+
+    result = service.analyze("owner", "repo", 12)
+
+    assert result["analysis_status"] == "partial"
+    assert result["files"]["analyzed"] == 1
+    assert result["files"]["skipped_oversized"] == 1
+    assert result["files"]["skipped_files"] == [
+        {
+            "filename": "backend/large_module.py",
+            "reason": "file_too_large",
+        }
+    ]
+
+    assert analysis_service.received_files == [
+        {
+            "filename": "backend/main.py",
+            "source_code": "print('safe')",
+        }
+    ]
+
+
+def test_analyze_pull_request_does_not_skip_other_github_api_errors():
+    class FailingGitHubClient(FakeGitHubClient):
+        def get_file_content(self, owner, repo, path, commit_sha):
+            self.content_requests.append((owner, repo, path, commit_sha))
+            raise GitHubAPIError("GitHub authentication failed.")
+
+    github_client = FailingGitHubClient(
+        files=[
+            {
+                "filename": "backend/main.py",
+                "status": "modified",
+            }
+        ]
+    )
+    analysis_service = FakeAnalysisService()
+
+    service = GitHubPullRequestService(
+        github_client=github_client,
+        analysis_service=analysis_service,
+    )
+
+    with pytest.raises(
+        GitHubAPIError,
+        match=r"backend/main\.py.*authentication failed",
+    ) as exc_info:
+        service.analyze("owner", "repo", 12)
+
+    assert isinstance(exc_info.value.__cause__, GitHubAPIError)
+    assert str(exc_info.value.__cause__) == "GitHub authentication failed."
     assert analysis_service.received_files is None

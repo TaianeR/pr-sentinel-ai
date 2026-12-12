@@ -1,7 +1,13 @@
+import base64
+
 import httpx
 import pytest
 from app.config import Settings
-from app.github.client import GitHubAPIError, GitHubClient
+from app.github.client import (
+    GitHubAPIError,
+    GitHubClient,
+    GitHubFileTooLargeError,
+)
 
 
 @pytest.fixture
@@ -370,9 +376,6 @@ def test_github_api_enforces_pagination_limit(
     assert requested_pages[-1] == 10
 
 
-import base64
-
-
 def test_get_file_content_success(github_config, monkeypatch):
     source_code = "import os\nos.system('echo test')\n"
     encoded_content = base64.b64encode(source_code.encode("utf-8")).decode("ascii")
@@ -406,6 +409,43 @@ def test_get_file_content_success(github_config, monkeypatch):
     assert result == source_code
     assert requested["path"] == "/repos/owner/repo/contents/backend/main.py"
     assert requested["ref"] == "a" * 40
+
+
+def test_get_file_content_accepts_base64_with_line_breaks(
+    github_config,
+    monkeypatch,
+):
+    source_code = "import os\nos.system('echo test')\n"
+    encoded_content = base64.b64encode(source_code.encode("utf-8")).decode("ascii")
+
+    wrapped_content = "\n".join(
+        encoded_content[index : index + 16]
+        for index in range(0, len(encoded_content), 16)
+    )
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "type": "file",
+                "encoding": "base64",
+                "size": len(source_code.encode("utf-8")),
+                "content": wrapped_content,
+            },
+        )
+
+    install_mock_transport(monkeypatch, handler)
+
+    client = GitHubClient(github_config)
+
+    result = client.get_file_content(
+        "owner",
+        "repo",
+        "main.py",
+        "a" * 40,
+    )
+
+    assert result == source_code
 
 
 @pytest.mark.parametrize(
@@ -626,7 +666,10 @@ def test_get_file_content_rejects_oversized_file(
 
     client = GitHubClient(github_config)
 
-    with pytest.raises(GitHubAPIError, match="maximum supported size"):
+    with pytest.raises(
+        GitHubFileTooLargeError,
+        match="maximum supported size",
+    ):
         client.get_file_content(
             "owner",
             "repo",
