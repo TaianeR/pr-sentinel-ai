@@ -1,0 +1,13 @@
+﻿services:
+  - type: web
+    name: pr-sentinel-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: AI_PROVIDER
+        value: mock
+      - key: GITHUB_ENABLED
+        value: "false"

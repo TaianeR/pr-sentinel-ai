@@ -1,7 +1,13 @@
+from pathlib import Path
+
 from app.api.routes.analysis import router as analysis_router
 from app.api.routes.github import router as github_router
 from app.middleware import RequestSizeLimitMiddleware
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 app = FastAPI(
     title="PR Sentinel AI",
@@ -29,6 +35,11 @@ app.include_router(
 
 @app.get("/")
 async def root():
+    index_file = FRONTEND_DIST / "index.html"
+
+    if index_file.is_file():
+        return FileResponse(index_file)
+
     return {
         "message": "Welcome to PR Sentinel AI",
         "project": "PR Sentinel AI",
@@ -59,3 +70,11 @@ async def about():
             "Code risk assessment",
         ],
     }
+
+
+if FRONTEND_DIST.is_dir():
+    app.mount(
+        "/",
+        StaticFiles(directory=FRONTEND_DIST, html=True),
+        name="frontend",
+    )
