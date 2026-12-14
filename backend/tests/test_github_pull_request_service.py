@@ -84,6 +84,7 @@ def test_analyze_pull_request_supports_forks_and_skips_other_files(
 
     assert result["files"] == {
         "analyzed": 1,
+        "analyzed_files": ["backend/main.py"],
         "skipped_non_python": 1,
         "skipped_removed": 1,
         "skipped_oversized": 0,
@@ -287,6 +288,7 @@ def test_analyze_pull_request_skips_oversized_file_and_analyzes_remaining_files(
 
     assert result["files"] == {
         "analyzed": 1,
+        "analyzed_files": ["main.py"],
         "skipped_non_python": 0,
         "skipped_removed": 0,
         "skipped_oversized": 1,
@@ -395,6 +397,7 @@ def test_analyze_pull_request_skips_github_file_too_large_exception():
 
     assert result["analysis_status"] == "partial"
     assert result["files"]["analyzed"] == 1
+    assert result["files"]["analyzed_files"] == ["backend/main.py"]
     assert result["files"]["skipped_oversized"] == 1
     assert result["files"]["skipped_files"] == [
         {

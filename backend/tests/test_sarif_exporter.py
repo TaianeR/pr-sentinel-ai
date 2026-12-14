@@ -1,3 +1,4 @@
+import pytest
 from app.services.sarif_exporter import build_sarif
 
 
@@ -153,3 +154,99 @@ def test_build_sarif_handles_empty_findings():
     report = build_sarif([])
 
     assert report["runs"][0]["results"] == []
+
+
+def test_build_sarif_includes_analyzed_and_skipped_artifacts():
+    report = build_sarif(
+        findings=[],
+        artifacts=[
+            {
+                "filename": "src/main.py",
+                "analysis_status": "analyzed",
+            },
+            {
+                "filename": "src/large.py",
+                "analysis_status": "skipped",
+                "skip_reason": "file_too_large",
+            },
+        ],
+    )
+
+    assert report["runs"][0]["artifacts"] == [
+        {
+            "location": {"uri": "src/main.py"},
+            "properties": {"analysis_status": "analyzed"},
+        },
+        {
+            "location": {"uri": "src/large.py"},
+            "properties": {
+                "analysis_status": "skipped",
+                "skip_reason": "file_too_large",
+            },
+        },
+    ]
+
+
+def test_build_sarif_normalizes_and_encodes_artifact_paths():
+    report = build_sarif(
+        findings=[],
+        artifacts=[
+            {
+                "filename": r"src\my file#1.py",
+                "analysis_status": "analyzed",
+            }
+        ],
+    )
+
+    assert report["runs"][0]["artifacts"][0]["location"]["uri"] == (
+        "src/my%20file%231.py"
+    )
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        None,
+        "invalid",
+        [],
+    ],
+)
+def test_build_sarif_rejects_non_dictionary_artifacts(artifact):
+    with pytest.raises(TypeError, match="Artifact metadata must be a dictionary"):
+        build_sarif(findings=[], artifacts=[artifact])
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        {
+            "filename": "",
+            "analysis_status": "analyzed",
+        },
+        {
+            "filename": "main.py",
+            "analysis_status": "unknown",
+        },
+        {
+            "filename": "main.py",
+            "analysis_status": [],
+        },
+        {
+            "filename": "large.py",
+            "analysis_status": "skipped",
+        },
+        {
+            "filename": "large.py",
+            "analysis_status": "skipped",
+            "skip_reason": "",
+        },
+        {
+            "filename": "main.py",
+            "analysis_status": "analyzed",
+            "skip_reason": "file_too_large",
+        },
+    ],
+)
+def test_build_sarif_rejects_invalid_artifact_metadata(artifact):
+    with pytest.raises((TypeError, ValueError)):
+        build_sarif(findings=[], artifacts=[artifact])

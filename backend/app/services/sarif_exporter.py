@@ -85,9 +85,59 @@ def _artifact_uri(filename: str) -> str:
     return quote(normalized, safe="/-._~:")
 
 
+def _build_artifacts(
+    artifacts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build SARIF artifact entries from validated file metadata."""
+
+    sarif_artifacts: list[dict[str, Any]] = []
+
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            raise TypeError("Artifact metadata must be a dictionary.")
+
+        filename = artifact.get("filename")
+        analysis_status = artifact.get("analysis_status")
+        skip_reason = artifact.get("skip_reason")
+
+        if not isinstance(filename, str) or not filename.strip():
+            raise ValueError("Artifact must contain a valid file path.")
+
+        if not isinstance(analysis_status, str) or analysis_status not in {
+            "analyzed",
+            "skipped",
+        }:
+            raise ValueError("Artifact must contain a valid analysis status.")
+
+        artifact_properties: dict[str, Any] = {
+            "analysis_status": analysis_status,
+        }
+
+        if analysis_status == "skipped":
+            if not isinstance(skip_reason, str) or not skip_reason.strip():
+                raise ValueError("Skipped artifact must contain a skip reason.")
+
+            artifact_properties["skip_reason"] = skip_reason
+
+        elif skip_reason is not None:
+            raise ValueError("Analyzed artifact cannot contain a skip reason.")
+
+        sarif_artifacts.append(
+            {
+                "location": {
+                    "uri": _artifact_uri(filename),
+                },
+                "properties": artifact_properties,
+            }
+        )
+
+    return sarif_artifacts
+
+
 def build_sarif(
     findings: list[dict[str, Any]],
     properties: dict[str, Any] | None = None,
+    artifacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Convert deterministic analyzer findings into SARIF 2.1.0."""
 
@@ -166,6 +216,9 @@ def build_sarif(
         },
         "results": results,
     }
+
+    if artifacts is not None:
+        run["artifacts"] = _build_artifacts(artifacts)
 
     if properties:
         run["properties"] = properties.copy()

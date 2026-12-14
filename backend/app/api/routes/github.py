@@ -76,16 +76,35 @@ def analyze_github_pull_request_sarif(
         result = _analyze_pull_request(request)
 
         analysis = result["analysis"]
+        files = result["files"]
 
         properties = {
             "analysis_status": result["analysis_status"],
             "pull_request": result["pull_request"],
-            "files": result["files"],
+            "files": files,
         }
+
+        artifacts = [
+            {
+                "filename": filename,
+                "analysis_status": "analyzed",
+            }
+            for filename in files["analyzed_files"]
+        ]
+
+        artifacts.extend(
+            {
+                "filename": skipped_file["filename"],
+                "analysis_status": "skipped",
+                "skip_reason": skipped_file["reason"],
+            }
+            for skipped_file in files["skipped_files"]
+        )
 
         report = build_sarif(
             findings=analysis["findings"],
             properties=properties,
+            artifacts=artifacts,
         )
 
         return JSONResponse(

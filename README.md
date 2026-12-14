@@ -8,7 +8,7 @@ The platform combines a Python AST-based analyzer, a heuristic risk engine, an A
 
 **Security findings and risk classifications are generated independently of AI.** The AI layer explains existing findings but cannot create, remove, or reclassify them or modify the deterministic risk assessment.
 
-> **Project status:** Functional full-stack project with Python static analysis, batch processing, GitHub Pull Request integration, optional Groq explanations, and a React interface.
+> **Project status:** Functional full-stack project with Python static analysis, batch processing, GitHub Pull Request integration, SARIF 2.1.0 export, optional Groq explanations, and a React interface.
 
 ## Key Features
 
@@ -21,6 +21,8 @@ The platform combines a Python AST-based analyzer, a heuristic risk engine, an A
 - **GitHub Pull Request analysis:** Retrieves and analyzes Python files from a Pull Request through the GitHub REST API.
 - **Fork support:** Supports Pull Requests originating from fork repositories.
 - **Partial analysis reporting:** Identifies oversized files that cannot be analyzed and explicitly reports incomplete coverage.
+- **SARIF 2.1.0 export:** Generates standardized security analysis reports for individual files, batch analysis, and GitHub Pull Requests.
+- **SARIF artifact inventory:** Lists analyzed Python files and oversized Python files skipped due to size limits in GitHub Pull Request reports.
 - **Secret redaction:** Sanitizes string literals and comments in displayed code snippets.
 - **Input validation:** Validates request data, repository metadata, file paths, and external API responses.
 - **React frontend:** Provides an interface for code analysis and GitHub Pull Request analysis.
@@ -54,12 +56,16 @@ flowchart TD
 
     V --> AS
     AS --> OUT[Structured Analysis Response]
+
     OUT --> B
+    OUT --> SARIF[SARIF Exporter]
 ```
 
 The architecture separates deterministic security analysis from AI-generated explanations.
 
 The GitHub integration retrieves Pull Request metadata and Python file contents at the Pull Request's head commit. Retrieved files are processed by the same analysis service used for individual and batch analysis.
+
+The SARIF exporter converts deterministic findings and supported analysis metadata into SARIF 2.1.0 reports.
 
 The AI provider cannot modify deterministic findings, severity classifications, or risk scores.
 
@@ -109,10 +115,10 @@ score = min(round(sum(severity_weight * confidence)), 100)
 
 | Score | Risk level |
 |---|---|
-| 0–24 | Low |
-| 25–49 | Medium |
-| 50–74 | High |
-| 75–100 | Critical |
+| 0-24 | Low |
+| 25-49 | Medium |
+| 50-74 | High |
+| 75-100 | Critical |
 
 The final classification cannot be lower than the highest non-informational finding severity.
 
@@ -145,69 +151,57 @@ The final classification cannot be lower than the highest non-informational find
 - Vite
 - CSS
 
-### Integration
+### Integration and reporting
 
 - GitHub REST API
 - Read-only Pull Request and repository content access
+- SARIF 2.1.0
+- Standardized security findings and artifact metadata
 
 ## Project Structure
 
 ```text
 pr-sentinel-ai/
-├── backend/
-│   ├── app/
-│   │   ├── ai/
-│   │   │   ├── groq_provider.py
-│   │   │   ├── input_guard.py
-│   │   │   ├── mock_provider.py
-│   │   │   ├── provider.py
-│   │   │   ├── provider_factory.py
-│   │   │   └── review_validator.py
-│   │   ├── analyzers/
-│   │   │   └── python_analyzer.py
-│   │   ├── api/
-│   │   │   └── routes/
-│   │   │       ├── analysis.py
-│   │   │       └── github.py
-│   │   ├── github/
-│   │   │   ├── client.py
-│   │   │   └── pull_request_service.py
-│   │   ├── risk/
-│   │   │   └── risk_engine.py
-│   │   ├── schemas/
-│   │   │   ├── ai_review.py
-│   │   │   ├── analysis.py
-│   │   │   └── github.py
-│   │   ├── services/
-│   │   │   └── analysis_service.py
-│   │   ├── config.py
-│   │   ├── main.py
-│   │   └── middleware.py
-│   └── tests/
-├── frontend/
-│   ├── src/
-│   │   ├── assets/
-│   │   ├── App.css
-│   │   ├── App.tsx
-│   │   ├── index.css
-│   │   └── main.tsx
-│   ├── package.json
-│   └── vite.config.ts
-├── .env.example
-├── .gitignore
-├── LICENSE
-├── requirements.txt
-├── requirements-dev.txt
-└── README.md
+|-- backend/
+|   |-- app/
+|   |   |-- ai/
+|   |   |-- analyzers/
+|   |   |-- api/
+|   |   |   \-- routes/
+|   |   |-- core/
+|   |   |-- github/
+|   |   |-- models/
+|   |   |-- risk/
+|   |   |-- schemas/
+|   |   |-- services/
+|   |   |-- config.py
+|   |   |-- main.py
+|   |   \-- middleware.py
+|   \-- tests/
+|-- frontend/
+|   |-- src/
+|   |-- package.json
+|   |-- package-lock.json
+|   \-- vite.config.ts
+|-- .github/
+|   \-- workflows/
+|       \-- ci.yml
+|-- .env.example
+|-- .gitignore
+|-- LICENSE
+|-- requirements.txt
+|-- requirements-dev.txt
+\-- README.md
 ```
 
 ## Getting Started
 
 ### Requirements
 
-- Python 3.11 or newer
+- Python 3.14 (version used in CI; compatibility with other versions has not been verified)
 - pip
-- Node.js and npm
+- Node.js 24 (version validated in CI)
+- npm
 - A Groq API key for AI-powered explanations (optional)
 - A GitHub fine-grained personal access token for GitHub integration (optional)
 
@@ -288,7 +282,8 @@ GITHUB_TIMEOUT_SECONDS=15
 From the project root:
 
 ```powershell
-python -m uvicorn app.main:app --app-dir backend --reload
+$env:PYTHONPATH = (Resolve-Path .\backend).Path
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload
 ```
 
 The backend will be available at:
@@ -304,7 +299,7 @@ Open a second terminal:
 
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -318,10 +313,10 @@ Keep both backend and frontend processes running while using the application.
 
 ### 7. Build the frontend
 
-From the `frontend` directory:
+From the project root:
 
 ```powershell
-npm run build
+npm run build --prefix frontend
 ```
 
 The production build is generated by Vite after TypeScript compilation.
@@ -330,13 +325,23 @@ The production build is generated by Vite after TypeScript compilation.
 
 All application endpoints are versioned under `/api/v1`.
 
+### Main analysis endpoints
+
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | `/api/v1/analyze` | Analyze one Python file |
 | POST | `/api/v1/analyze/batch` | Analyze multiple Python files |
 | POST | `/api/v1/github/pull-request` | Analyze a GitHub Pull Request |
 
-Additional endpoints:
+### SARIF export endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/analyze/sarif` | Export a single-file analysis as SARIF 2.1.0 |
+| POST | `/api/v1/analyze/batch/sarif` | Export a batch analysis as SARIF 2.1.0 |
+| POST | `/api/v1/github/pull-request/sarif` | Export a GitHub Pull Request analysis as SARIF 2.1.0 |
+
+### Additional endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -471,6 +476,7 @@ When a file exceeds the supported size, the integration skips that file rather t
 The response includes file statistics such as:
 
 - `analyzed`
+- `analyzed_files`
 - `skipped_non_python`
 - `skipped_removed`
 - `skipped_oversized`
@@ -483,6 +489,63 @@ Each skipped oversized file includes a reason code.
 If no analyzable Python files remain, the request returns an error instead of presenting an empty result as a successful analysis.
 
 The integration reads the Pull Request's head commit. It does not clone repositories, execute code, modify files, create commits, or merge Pull Requests.
+
+### SARIF 2.1.0 report export
+
+PR Sentinel AI supports exporting security analysis results in the [Static Analysis Results Interchange Format (SARIF) 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
+
+SARIF is a standardized JSON format for exchanging static analysis results between security tools and development platforms.
+
+All SARIF endpoints return:
+
+- Content-Type: `application/sarif+json`
+- SARIF version: `2.1.0`
+- Tool name: `PR Sentinel AI`
+
+The reports include deterministic findings, rule identifiers, severity information, and source locations.
+
+The GitHub Pull Request SARIF report includes an artifact inventory in `runs[].artifacts` for analyzed Python files and oversized Python files skipped due to size limits.
+
+Each artifact contains:
+
+- `location.uri`: the normalized file path.
+- `properties.analysis_status`: `analyzed` or `skipped` (for oversized Python files).
+- `properties.skip_reason`: the reason code for an oversized Python file skipped due to its size.
+
+Example artifact metadata for an analyzed file:
+
+```json
+{
+  "location": {
+    "uri": "Lib/mailbox.py"
+  },
+  "properties": {
+    "analysis_status": "analyzed"
+  }
+}
+```
+
+Example artifact metadata for a skipped file:
+
+```json
+{
+  "location": {
+    "uri": "Lib/test/test_mailbox.py"
+  },
+  "properties": {
+    "analysis_status": "skipped",
+    "skip_reason": "file_too_large"
+  }
+}
+```
+
+Analyzed files are also listed in the artifact inventory, including files that produced no security findings.
+
+Skipped oversized Python files remain identifiable in the report without including their source code. Removed and non-Python files are represented in file statistics, not as individual SARIF artifacts.
+
+The GitHub Pull Request report preserves the analysis status and file statistics in the run properties. A partial analysis remains marked as `partial`; skipped files are not silently treated as analyzed.
+
+SARIF export does not change the underlying deterministic findings, severity classifications, or risk assessment.
 
 ## Testing and Code Quality
 
@@ -497,34 +560,71 @@ The automated test suite covers:
 - GitHub API client validation and error handling.
 - Pull Request metadata and file retrieval.
 - Oversized file handling and partial analysis.
+- SARIF 2.1.0 report generation.
+- SARIF rule definitions, findings, and severity mapping.
+- SARIF artifact metadata and path normalization.
 - API endpoint behavior.
 
-### Latest recorded validation
+### Latest local validation
 
-- **223 automated tests passed**
+**Validation performed on December 14, 2026:**
+
+- **242 backend tests passed.**
 - Ruff lint checks passed.
 - Ruff formatting checks passed.
+- Frontend ESLint checks passed.
+- TypeScript compilation passed.
 - Frontend production build passed.
+- GitHub Pull Request SARIF integration test returned HTTP 200.
+- SARIF version 2.1.0 confirmed.
+- Analyzed and oversized skipped artifacts confirmed in the real GitHub response.
 
 Run backend tests:
 
 ```powershell
-python -m pytest .\backend -q
+$env:PYTHONPATH = (Resolve-Path .\backend).Path
+.\.venv\Scripts\python.exe -m pytest .\backend\tests -q
 ```
 
 Run Ruff:
 
 ```powershell
-python -m ruff check .\backend
-python -m ruff format --check .\backend
+.\.venv\Scripts\python.exe -m ruff check .\backend
+.\.venv\Scripts\python.exe -m ruff format --check .\backend
+```
+
+Run frontend lint:
+
+```powershell
+npm run lint --prefix frontend
 ```
 
 Build the frontend:
 
 ```powershell
-cd frontend
-npm run build
+npm run build --prefix frontend
 ```
+
+### Continuous Integration
+
+GitHub Actions runs automated quality checks on pushes and pull requests targeting `main` and `master`.
+
+The CI workflow includes:
+
+**Backend**
+- Python 3.14 (version used in CI; compatibility with other versions has not been verified) setup.
+- Dependency installation.
+- Ruff lint.
+- Ruff formatting validation.
+- Pytest backend suite.
+
+**Frontend**
+- Node.js 24 (version validated in CI) setup.
+- Clean dependency installation using `npm ci`.
+- ESLint validation.
+- TypeScript compilation and Vite production build.
+
+Workflow configuration: `.github/workflows/ci.yml`.
 
 ## Security Considerations
 
@@ -540,6 +640,7 @@ PR Sentinel AI follows several security-oriented design principles:
 - GitHub integration uses read-only repository permissions.
 - File retrieval, API response sizes, request sizes, and timeouts are bounded.
 - AI failures do not prevent deterministic analysis results from being returned.
+- SARIF artifact metadata does not expose skipped source code.
 
 **Important limitation:** Validating AI references against existing findings does not guarantee that every natural-language explanation or recommendation is factually correct.
 
@@ -555,6 +656,8 @@ This project is an analysis aid, not a substitute for professional security revi
 - No automatic code modifications, commits, or merges.
 - No persistent analysis history.
 - No production deployment documented.
+- Risk scoring is heuristic and does not represent exploit probability.
+- Static analysis cannot guarantee the absence of vulnerabilities.
 
 ## Roadmap
 
@@ -581,4 +684,4 @@ This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) f
 
 ---
 
-*Built as a practical project exploring Python security analysis, API architecture, GitHub integration, AI-assisted code review, and reliable software engineering.*
+*Built as a practical project exploring Python security analysis, API architecture, GitHub integration, SARIF reporting, AI-assisted code review, and reliable software engineering.*

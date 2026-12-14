@@ -179,6 +179,7 @@ def test_github_pull_request_sarif_endpoint_preserves_partial_analysis(
         },
         "files": {
             "analyzed": 1,
+            "analyzed_files": ["example.py"],
             "skipped_non_python": 0,
             "skipped_removed": 0,
             "skipped_oversized": 1,
@@ -243,6 +244,20 @@ def test_github_pull_request_sarif_endpoint_preserves_partial_analysis(
     assert len(run["results"]) == 1
     assert run["results"][0]["ruleId"] == "PY002"
     assert run["results"][0]["level"] == "error"
+
+    assert run["artifacts"] == [
+        {
+            "location": {"uri": "example.py"},
+            "properties": {"analysis_status": "analyzed"},
+        },
+        {
+            "location": {"uri": "large.py"},
+            "properties": {
+                "analysis_status": "skipped",
+                "skip_reason": "file_too_large",
+            },
+        },
+    ]
 
     service.analyze.assert_called_once_with(
         owner="owner",

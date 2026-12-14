@@ -231,6 +231,9 @@ class GitHubPullRequestService:
             "analysis_status": ("partial" if skipped_oversized else "complete"),
             "files": {
                 "analyzed": len(analysis_files),
+                "analyzed_files": [
+                    file_data["filename"] for file_data in analysis_files
+                ],
                 "skipped_non_python": skipped_non_python,
                 "skipped_removed": skipped_removed,
                 "skipped_oversized": skipped_oversized,
