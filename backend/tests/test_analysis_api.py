@@ -357,3 +357,51 @@ def test_request_size_middleware_replays_valid_chunked_body():
 
     assert response_start["status"] == 200
     assert received_chunks == [b"x" * 60, b"y" * 40]
+
+
+def test_analyze_sarif_endpoint_returns_valid_sarif():
+    response = client.post(
+        "/api/v1/analyze/sarif",
+        json={
+            "source_code": "result = eval(user_input)",
+            "filename": "example.py",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/sarif+json")
+
+    report = response.json()
+
+    assert report["version"] == "2.1.0"
+    assert len(report["runs"]) == 1
+    assert report["runs"][0]["results"][0]["ruleId"] == "PY002"
+    assert report["runs"][0]["results"][0]["level"] == "error"
+
+
+def test_batch_analyze_sarif_endpoint_returns_valid_sarif():
+    response = client.post(
+        "/api/v1/analyze/batch/sarif",
+        json={
+            "files": [
+                {
+                    "filename": "first.py",
+                    "source_code": "result = eval(user_input)",
+                },
+                {
+                    "filename": "second.py",
+                    "source_code": "import os\nos.system(command)",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/sarif+json")
+
+    report = response.json()
+    results = report["runs"][0]["results"]
+
+    assert report["version"] == "2.1.0"
+    assert {result["ruleId"] for result in results} == {"PY002", "PY004"}
+    assert all("locations" in result for result in results)
